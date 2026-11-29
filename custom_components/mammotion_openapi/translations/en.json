@@ -59,6 +59,7 @@
       "charge_status": {"name": "Charge status code"},
       "used_network": {"name": "Active network"},
       "last_detail_update": {"name": "Last successful update"},
+      "last_command_error": {"name": "Last command error"},
       "work_count": {"name": "Recorded work count"},
       "total_work_area": {"name": "Total work area"},
       "estimated_time_saved": {"name": "Estimated time saved"},

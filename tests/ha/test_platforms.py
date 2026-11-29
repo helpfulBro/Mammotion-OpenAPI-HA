@@ -133,6 +133,9 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
         self.task_inputs: list[text.MammotionTaskNameText] = []
         self.sensors: list[sensor.MammotionSensor] = []
         self.last_update_sensors: list[sensor.MammotionLastDetailUpdateSensor] = []
+        self.last_command_error_sensors: list[
+            sensor.MammotionLastCommandErrorSensor
+        ] = []
         self.read_only_sensors: list[sensor.MammotionReadOnlySensor] = []
         self.error_code_sensors: list[sensor.MammotionRecordedErrorCodesSensor] = []
         self.task_selects: list[select.MammotionTaskSelect] = []
@@ -146,6 +149,10 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
             self.last_update_sensors.extend(
                 item for item in entities
                 if isinstance(item, sensor.MammotionLastDetailUpdateSensor)
+            )
+            self.last_command_error_sensors.extend(
+                item for item in entities
+                if isinstance(item, sensor.MammotionLastCommandErrorSensor)
             )
             self.read_only_sensors.extend(
                 item for item in entities
@@ -503,6 +510,13 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(str(RAIN_PROTECTION_ERROR_CODE), message)
         self.assertIn("Rain Protection activated with detail", message)
         self.assertNotIn("\n", message)
+        self.assertEqual(self.coordinator.last_command_errors["mower-a"], message)
+        err_sensor = next(
+            entity
+            for entity in self.last_command_error_sensors
+            if entity.device_id == "mower-a"
+        )
+        self.assertEqual(err_sensor.native_value, message)
 
     async def test_non_api_error_hides_remote_text(self) -> None:
         mowing = next(entity for entity in self.mowers if entity.device_id == "mower-a")
@@ -512,6 +526,10 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
             await mowing.async_pause()
         self.assertEqual(str(context.exception), "Mammotion rejected the mower command")
         self.assertNotIn("secret-transport-detail", str(context.exception))
+        self.assertEqual(
+            self.coordinator.last_command_errors["mower-a"],
+            "Mammotion rejected the mower command",
+        )
 
     async def test_new_mower_and_new_fields_create_entities_after_refresh(self) -> None:
         self.client.details["mower-c"] = Mower(

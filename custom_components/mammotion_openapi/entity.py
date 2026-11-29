@@ -73,5 +73,10 @@ async def async_send_mower_action(
     try:
         await coordinator.client.send_action(device_id, action, params)
     except MammotionError as err:
-        raise HomeAssistantError(_command_rejection_message(err)) from None
+        message = _command_rejection_message(err)
+        coordinator.last_command_errors[device_id] = message
+        coordinator.async_update_listeners()
+        raise HomeAssistantError(message) from None
+    coordinator.last_command_errors.pop(device_id, None)
+    coordinator.async_update_listeners()
     await coordinator.async_refresh_after_action()

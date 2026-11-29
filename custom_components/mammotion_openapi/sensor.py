@@ -122,6 +122,10 @@ async def async_setup_entry(
             if update_key not in added:
                 added.add(update_key)
                 entities.append(MammotionLastDetailUpdateSensor(coordinator, device_id))
+            error_key = (device_id, "last_command_error")
+            if error_key not in added:
+                added.add(error_key)
+                entities.append(MammotionLastCommandErrorSensor(coordinator, device_id))
             for description in SENSORS:
                 key = (device_id, description.key)
                 if key in added or description.value_fn(snapshot.mower) is None:
@@ -208,6 +212,24 @@ class MammotionLastDetailUpdateSensor(MammotionCoordinatorEntity, SensorEntity):
     def available(self) -> bool:
         # A failed detail request must not erase the last successful time.
         return self.snapshot is not None and self.native_value is not None
+
+
+class MammotionLastCommandErrorSensor(MammotionCoordinatorEntity, SensorEntity):
+    """Sanitized text from the latest rejected mower command (empty if ok)."""
+
+    _attr_translation_key = "last_command_error"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, device_id: str) -> None:
+        super().__init__(coordinator, device_id, "last_command_error")
+
+    @property
+    def native_value(self) -> str:
+        return self.coordinator.last_command_errors.get(self.device_id, "")
+
+    @property
+    def available(self) -> bool:
+        return self.snapshot is not None
 
 
 @dataclass(frozen=True, kw_only=True)

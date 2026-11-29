@@ -60,6 +60,8 @@ class MammotionDataUpdateCoordinator(DataUpdateCoordinator[dict[str, MowerSnapsh
             always_update=False,
         )
         self.client = client
+        # Latest sanitized command rejection per device (empty when last command ok).
+        self.last_command_errors: dict[str, str] = {}
 
     async def _async_update_data(self) -> dict[str, MowerSnapshot]:
         try:

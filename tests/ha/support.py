@@ -103,6 +103,10 @@ def install_home_assistant_stubs() -> None:
 
             return unsubscribe
 
+        def async_update_listeners(self) -> None:
+            for listener in tuple(self._listeners):
+                listener()
+
     class ConfigEntryAuthFailed(Exception):
         pass
 
