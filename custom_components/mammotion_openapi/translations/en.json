@@ -66,6 +66,7 @@
       "knife_height_code": {"name": "Blade height value"},
       "work_speed_code": {"name": "Work speed value"},
       "recorded_error_count": {"name": "Recorded error entries"},
+      "recorded_error_codes": {"name": "Recorded error codes"},
       "first_returned_report_energy": {"name": "First returned report energy"},
       "last_read_only_update": {"name": "Last history update"},
       "wifi_rssi": {"name": "Wi-Fi signal"},
@@ -74,7 +75,8 @@
     "binary_sensor": {
       "online": {"name": "Online"},
       "wifi_available": {"name": "Wi-Fi available"},
-      "cellular_available": {"name": "Cellular available"}
+      "cellular_available": {"name": "Cellular available"},
+      "rain_protection": {"name": "Rain protection"}
     }
   },
   "options": {

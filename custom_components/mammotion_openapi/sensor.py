@@ -28,6 +28,20 @@ from .const import DOMAIN
 from .entity import MammotionCoordinatorEntity
 from .read_only_coordinator import MammotionReadOnlyCoordinator, ReadOnlySnapshot
 
+
+def _recorded_error_codes_state(data: ReadOnlySnapshot) -> str | None:
+    """Comma-separated codes from the latest page, or None when unread."""
+    if data.error_codes is None:
+        return None
+    codes: list[str] = []
+    seen: set[int] = set()
+    for record in data.error_codes.records:
+        if record.code is None or record.code in seen:
+            continue
+        seen.add(record.code)
+        codes.append(str(record.code))
+    return ",".join(codes)
+
 PARALLEL_UPDATES = 0
 
 
@@ -125,7 +139,13 @@ async def async_setup_entry(
 
     def add_read_only_sensors() -> None:
         entities = []
-        for device_id in read_only_coordinator.data:
+        for device_id, snapshot in read_only_coordinator.data.items():
+            error_key = (device_id, "recorded_error_codes")
+            if error_key not in read_added and snapshot.error_codes is not None:
+                read_added.add(error_key)
+                entities.append(
+                    MammotionRecordedErrorCodesSensor(read_only_coordinator, device_id)
+                )
             for description in READ_ONLY_SENSORS:
                 key = (device_id, description.key)
                 if key in read_added:
@@ -254,6 +274,50 @@ class MammotionReadOnlySensor(CoordinatorEntity[MammotionReadOnlyCoordinator], S
     def native_value(self) -> int | float | datetime | None:
         data = self.coordinator.data.get(self.device_id)
         return self.entity_description.value_fn(data) if data else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.native_value is not None
+
+
+class MammotionRecordedErrorCodesSensor(
+    CoordinatorEntity[MammotionReadOnlyCoordinator], SensorEntity
+):
+    """Codes from the latest error-codes page; empty string when none recorded."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "recorded_error_codes"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: MammotionReadOnlyCoordinator, device_id: str
+    ) -> None:
+        super().__init__(coordinator)
+        self.device_id = device_id
+        self._attr_unique_id = f"{device_id}_recorded_error_codes"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)})
+
+    @property
+    def native_value(self) -> str | None:
+        data = self.coordinator.data.get(self.device_id)
+        return _recorded_error_codes_state(data) if data else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object] | None:
+        data = self.coordinator.data.get(self.device_id)
+        if data is None or data.error_codes is None:
+            return None
+        codes: list[int] = []
+        implications: dict[str, str] = {}
+        seen: set[int] = set()
+        for record in data.error_codes.records:
+            if record.code is None or record.code in seen:
+                continue
+            seen.add(record.code)
+            codes.append(record.code)
+            if record.implication:
+                implications[str(record.code)] = record.implication
+        return {"codes": codes, "implications": implications}
 
     @property
     def available(self) -> bool:

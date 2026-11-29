@@ -16,9 +16,10 @@ from custom_components.mammotion_openapi import binary_sensor, button, lawn_mowe
 from custom_components.mammotion_openapi.api.exceptions import MammotionApiError, MammotionTransportError
 from custom_components.mammotion_openapi.api.models import Mower, MowerAction, MowerNetwork, MowerPlan
 from custom_components.mammotion_openapi.api.extended_models import (
-    DeviceErrorCodePage, WorkParameters, WorkReport, WorkReportDetail,
+    DeviceErrorCode, DeviceErrorCodePage, WorkParameters, WorkReport, WorkReportDetail,
     WorkReportPage, WorkReportSummary,
 )
+from custom_components.mammotion_openapi.const import RAIN_PROTECTION_ERROR_CODE
 from custom_components.mammotion_openapi.coordinator import MammotionDataUpdateCoordinator
 from custom_components.mammotion_openapi.read_only_coordinator import MammotionReadOnlyCoordinator
 from tests.ha.support import FakeEntry, FakeHass
@@ -133,8 +134,12 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
         self.sensors: list[sensor.MammotionSensor] = []
         self.last_update_sensors: list[sensor.MammotionLastDetailUpdateSensor] = []
         self.read_only_sensors: list[sensor.MammotionReadOnlySensor] = []
+        self.error_code_sensors: list[sensor.MammotionRecordedErrorCodesSensor] = []
         self.task_selects: list[select.MammotionTaskSelect] = []
         self.binary_sensors: list[binary_sensor.MammotionBinarySensor] = []
+        self.rain_protection_sensors: list[
+            binary_sensor.MammotionRainProtectionBinarySensor
+        ] = []
         await lawn_mower.async_setup_entry(self.hass, self.entry, self.mowers.extend)  # type: ignore[arg-type]
         def add_sensors(entities: list) -> None:
             self.sensors.extend(item for item in entities if isinstance(item, sensor.MammotionSensor))
@@ -146,9 +151,24 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
                 item for item in entities
                 if isinstance(item, sensor.MammotionReadOnlySensor)
             )
+            self.error_code_sensors.extend(
+                item for item in entities
+                if isinstance(item, sensor.MammotionRecordedErrorCodesSensor)
+            )
         await sensor.async_setup_entry(self.hass, self.entry, add_sensors)  # type: ignore[arg-type]
+
+        def add_binary_sensors(entities: list) -> None:
+            self.binary_sensors.extend(
+                item for item in entities
+                if isinstance(item, binary_sensor.MammotionBinarySensor)
+            )
+            self.rain_protection_sensors.extend(
+                item for item in entities
+                if isinstance(item, binary_sensor.MammotionRainProtectionBinarySensor)
+            )
+
         await binary_sensor.async_setup_entry(
-            self.hass, self.entry, self.binary_sensors.extend  # type: ignore[arg-type]
+            self.hass, self.entry, add_binary_sensors  # type: ignore[arg-type]
         )
         await button.async_setup_entry(self.hass, self.entry, self.buttons.extend)  # type: ignore[arg-type]
         await text.async_setup_entry(self.hass, self.entry, self.task_inputs.extend)  # type: ignore[arg-type]
@@ -386,9 +406,14 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
             ("Working", 0, LawnMowerActivity.MOWING),
             ("Returning", 0, LawnMowerActivity.RETURNING),
             ("Abnormal", 0, LawnMowerActivity.ERROR),
-            ("TaskPaused", 3, None),
-            ("Paused", 3, None),
-            ("Standby", 3, None),
+            ("TaskPaused", 3, LawnMowerActivity.DOCKED),
+            ("Paused", 3, LawnMowerActivity.DOCKED),
+            ("Standby", 3, LawnMowerActivity.DOCKED),
+            ("Standby", 4, LawnMowerActivity.DOCKED),
+            ("Standby", 5, LawnMowerActivity.DOCKED),
+            ("TaskPaused", 4, LawnMowerActivity.DOCKED),
+            ("TaskPaused", 5, LawnMowerActivity.DOCKED),
+            ("Standby", 99, None),
         )
         for status, charge_status, expected in cases:
             with self.subTest(status=status, charge_status=charge_status):
@@ -466,13 +491,27 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(HomeAssistantError):
             await mowing.async_pause()
 
-    async def test_api_error_does_not_echo_remote_text(self) -> None:
+    async def test_api_error_includes_sanitized_code_and_message(self) -> None:
         mowing = next(entity for entity in self.mowers if entity.device_id == "mower-a")
-        self.client.action_error = MammotionApiError(1, "test-client-secret")
+        self.client.action_error = MammotionApiError(
+            RAIN_PROTECTION_ERROR_CODE, "Rain Protection activated\nwith detail"
+        )
 
         with self.assertRaises(HomeAssistantError) as context:
             await mowing.async_pause()
-        self.assertNotIn("test-client-secret", str(context.exception))
+        message = str(context.exception)
+        self.assertIn(str(RAIN_PROTECTION_ERROR_CODE), message)
+        self.assertIn("Rain Protection activated with detail", message)
+        self.assertNotIn("\n", message)
+
+    async def test_non_api_error_hides_remote_text(self) -> None:
+        mowing = next(entity for entity in self.mowers if entity.device_id == "mower-a")
+        self.client.action_error = MammotionTransportError("secret-transport-detail")
+
+        with self.assertRaises(HomeAssistantError) as context:
+            await mowing.async_pause()
+        self.assertEqual(str(context.exception), "Mammotion rejected the mower command")
+        self.assertNotIn("secret-transport-detail", str(context.exception))
 
     async def test_new_mower_and_new_fields_create_entities_after_refresh(self) -> None:
         self.client.details["mower-c"] = Mower(
@@ -563,6 +602,56 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNotNone(values["last_read_only_update"])
         self.assertEqual(self.client.actions, [])
         self.assertFalse(any(name == "work_parameters" for name, _ in self.client.read_calls))
+        error_codes = next(
+            item for item in self.error_code_sensors if item.device_id == "mower-a"
+        )
+        self.assertEqual(error_codes.native_value, "")
+        self.assertEqual(
+            error_codes.extra_state_attributes, {"codes": [], "implications": {}}
+        )
+        rain = next(
+            item for item in self.rain_protection_sensors if item.device_id == "mower-a"
+        )
+        self.assertIs(rain.is_on, False)
+        self.assertTrue(rain.available)
+
+    async def test_rain_protection_error_code_surfaces_on_read_only_entities(self) -> None:
+        async def rain_errors(_mower_id: str) -> DeviceErrorCodePage:
+            return DeviceErrorCodePage(
+                records=(
+                    DeviceErrorCode(
+                        code=RAIN_PROTECTION_ERROR_CODE,
+                        implication="Rain Protection activated",
+                        solution="Wait for suitable weather.",
+                    ),
+                    DeviceErrorCode(code=12001, implication="Other fault"),
+                ),
+                total=2,
+            )
+
+        self.client.search_error_codes = rain_errors  # type: ignore[method-assign]
+        await self.read_only_coordinator.async_request_refresh()
+
+        error_codes = next(
+            item for item in self.error_code_sensors if item.device_id == "mower-a"
+        )
+        rain = next(
+            item for item in self.rain_protection_sensors if item.device_id == "mower-a"
+        )
+        self.assertEqual(
+            error_codes.native_value, f"{RAIN_PROTECTION_ERROR_CODE},12001"
+        )
+        self.assertEqual(
+            error_codes.extra_state_attributes,
+            {
+                "codes": [RAIN_PROTECTION_ERROR_CODE, 12001],
+                "implications": {
+                    str(RAIN_PROTECTION_ERROR_CODE): "Rain Protection activated",
+                    "12001": "Other fault",
+                },
+            },
+        )
+        self.assertIs(rain.is_on, True)
 
     async def test_optional_endpoint_failure_does_not_disable_mower(self) -> None:
         async def failing_summary(_mower_id: str) -> WorkReportSummary:

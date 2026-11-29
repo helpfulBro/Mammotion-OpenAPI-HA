@@ -9,10 +9,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api.exceptions import MammotionError
+from .api.exceptions import MammotionApiError, MammotionError
 from .api.models import Mower, MowerAction
 from .const import DOMAIN, RTK_STATION_MODEL
 from .coordinator import MammotionDataUpdateCoordinator, MowerSnapshot
+
+_MAX_API_ERROR_MESSAGE_LEN = 120
 
 
 def is_known_rtk_station(mower: Mower) -> bool:
@@ -48,16 +50,28 @@ class MammotionCoordinatorEntity(CoordinatorEntity[MammotionDataUpdateCoordinato
         return super().available and self.snapshot is not None
 
 
+def _command_rejection_message(error: MammotionError) -> str:
+    """Build a safe HA error; include API code and a short sanitized msg when present."""
+    if isinstance(error, MammotionApiError):
+        detail = f"Mammotion rejected the mower command ({error.code}"
+        if error.message:
+            sanitized = " ".join(error.message.split())
+            if len(sanitized) > _MAX_API_ERROR_MESSAGE_LEN:
+                sanitized = sanitized[:_MAX_API_ERROR_MESSAGE_LEN].rstrip() + "…"
+            detail = f"{detail}: {sanitized}"
+        return f"{detail})"
+    return "Mammotion rejected the mower command"
+
+
 async def async_send_mower_action(
     coordinator: MammotionDataUpdateCoordinator,
     device_id: str,
     action: MowerAction,
     params: Mapping[str, Any] | None = None,
 ) -> None:
-    """Send a checked command and refresh state without exposing API errors."""
+    """Send a checked command and refresh state; surface sanitized API rejections."""
     try:
         await coordinator.client.send_action(device_id, action, params)
-    except MammotionError:
-        # Server error text is untrusted and could contain sensitive data.
-        raise HomeAssistantError("Mammotion rejected the mower command") from None
+    except MammotionError as err:
+        raise HomeAssistantError(_command_rejection_message(err)) from None
     await coordinator.async_refresh_after_action()

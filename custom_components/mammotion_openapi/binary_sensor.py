@@ -13,10 +13,14 @@ from homeassistant.components.binary_sensor import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api.models import Mower
+from .const import DOMAIN, RAIN_PROTECTION_ERROR_CODE
 from .entity import MammotionCoordinatorEntity
+from .read_only_coordinator import MammotionReadOnlyCoordinator, ReadOnlySnapshot
 
 PARALLEL_UPDATES = 0
 
@@ -53,6 +57,15 @@ BINARY_SENSORS: tuple[MammotionBinarySensorDescription, ...] = (
 )
 
 
+def _rain_protection_active(data: ReadOnlySnapshot) -> bool | None:
+    """True when code 11116 is present in the latest error-codes page."""
+    if data.error_codes is None:
+        return None
+    return any(
+        record.code == RAIN_PROTECTION_ERROR_CODE for record in data.error_codes.records
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -76,6 +89,26 @@ async def async_setup_entry(
 
     add_new_binary_sensors()
     entry.async_on_unload(coordinator.async_add_listener(add_new_binary_sensors))
+
+    read_only_coordinator = entry.runtime_data.read_only_coordinator
+    read_added: set[str] = set()
+
+    def add_read_only_binary_sensors() -> None:
+        entities = []
+        for device_id, snapshot in read_only_coordinator.data.items():
+            if device_id in read_added or snapshot.error_codes is None:
+                continue
+            read_added.add(device_id)
+            entities.append(
+                MammotionRainProtectionBinarySensor(read_only_coordinator, device_id)
+            )
+        if entities:
+            async_add_entities(entities)
+
+    add_read_only_binary_sensors()
+    entry.async_on_unload(
+        read_only_coordinator.async_add_listener(add_read_only_binary_sensors)
+    )
 
 
 class MammotionBinarySensor(MammotionCoordinatorEntity, BinarySensorEntity):
@@ -102,3 +135,30 @@ class MammotionBinarySensor(MammotionCoordinatorEntity, BinarySensorEntity):
         if self.entity_description.key == "online":
             return True
         return snapshot.detail_available and snapshot.mower.online is not False
+
+
+class MammotionRainProtectionBinarySensor(
+    CoordinatorEntity[MammotionReadOnlyCoordinator], BinarySensorEntity
+):
+    """On when rain-protection fault 11116 appears in the latest error page."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "rain_protection"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(
+        self, coordinator: MammotionReadOnlyCoordinator, device_id: str
+    ) -> None:
+        super().__init__(coordinator)
+        self.device_id = device_id
+        self._attr_unique_id = f"{device_id}_rain_protection"
+        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, device_id)})
+
+    @property
+    def is_on(self) -> bool | None:
+        data = self.coordinator.data.get(self.device_id)
+        return _rain_protection_active(data) if data else None
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.is_on is not None

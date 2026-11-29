@@ -11,3 +11,5 @@ DEFAULT_UPDATE_INTERVAL_MINUTES = 5
 UPDATE_INTERVAL_CHOICES = (5, 10, 15)
 MAX_CONCURRENT_DETAILS = 5
 RTK_STATION_MODEL = "RtkRefStationV1"
+# Documented Mammotion fault: rain protection active (error-codes/search).
+RAIN_PROTECTION_ERROR_CODE = 11116

@@ -145,14 +145,14 @@ class MammotionLawnMower(MammotionCoordinatorEntity, LawnMowerEntity):
         status = snapshot.mower.status
         charge_status = snapshot.mower.charge_status
         if status in ("TaskPaused", "Paused"):
-            if charge_status in (1, 2):
+            if charge_status in (1, 2, 3, 4, 5):
                 return _available_activity("DOCKED")
             if charge_status in (0, None):
                 return _available_activity("PAUSED")
             # Unknown charge codes do not establish whether it is docked.
             return None
         if status == "Standby":
-            if charge_status in (1, 2):
+            if charge_status in (1, 2, 3, 4, 5):
                 return _available_activity("DOCKED")
             if charge_status == 0:
                 return _available_activity("IDLE")
