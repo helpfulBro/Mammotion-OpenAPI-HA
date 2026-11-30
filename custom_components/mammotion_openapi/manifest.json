@@ -1,7 +1,7 @@
 {
   "domain": "mammotion_openapi",
   "name": "Mammotion OpenAPI",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "config_flow": true,
   "documentation": "https://github.com/RobertBarbo/Mammotion-OpenAPI-HA#readme",
   "issue_tracker": "https://github.com/RobertBarbo/Mammotion-OpenAPI-HA/issues",
