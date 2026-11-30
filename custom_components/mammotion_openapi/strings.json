@@ -37,6 +37,13 @@
     }
   },
   "entity": {
+    "lawn_mower": {
+      "mower": {
+        "state": {
+          "docked_charging": "Docked - Charging"
+        }
+      }
+    },
     "button": {
       "cmd_start": {"name": "Start default mowing"},
       "start": {"name": "Start named task"},

@@ -24,6 +24,10 @@ from .entity import (
 
 PARALLEL_UPDATES = 0
 
+# Mammotion charge status 2 is "charging in progress". Other on-dock
+# codes (1, 3, 4, 5) mean the mower is docked but not charging.
+_CHARGE_STATUS_CHARGING = 2
+
 _STATUS_TO_ACTIVITY_MEMBER = {
     "Mowing": "MOWING",
     "Working": "MOWING",
@@ -112,6 +116,7 @@ class MammotionLawnMower(MammotionCoordinatorEntity, LawnMowerEntity):
     """A mower with the three controls exposed by HA's lawn_mower platform."""
 
     _attr_name = None
+    _attr_translation_key = "mower"
     _attr_supported_features = (
         LawnMowerEntityFeature.START_MOWING
         | LawnMowerEntityFeature.PAUSE
@@ -160,6 +165,29 @@ class MammotionLawnMower(MammotionCoordinatorEntity, LawnMowerEntity):
             return None
         member = _STATUS_TO_ACTIVITY_MEMBER.get(status)
         return _available_activity(member) if member is not None else None
+
+    @property
+    def state(self) -> str | None:
+        """Keep Docked, and say Docked - Charging when charge status is 2.
+
+        Home Assistant's lawn mower activity has no charging member. Activity
+        stays Docked so controls and cards still treat the mower as docked;
+        the entity state uses a translated value when charging is confirmed.
+        """
+        activity = self.activity
+        if activity is None:
+            return None
+        snapshot = self.snapshot
+        docked = _available_activity("DOCKED")
+        if (
+            docked is not None
+            and activity == docked
+            and snapshot is not None
+            and snapshot.mower.charge_status == _CHARGE_STATUS_CHARGING
+        ):
+            return "docked_charging"
+        value = getattr(activity, "value", None)
+        return value if isinstance(value, str) else str(activity)
 
     async def async_start_mowing(self) -> None:
         """Resume a paused task; otherwise request the mower's default start."""

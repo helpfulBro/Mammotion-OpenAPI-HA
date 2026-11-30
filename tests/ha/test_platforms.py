@@ -430,6 +430,12 @@ class PlatformTest(unittest.IsolatedAsyncioTestCase):
                 )
                 await self.coordinator.async_request_refresh()
                 self.assertEqual(mower.activity, expected)
+                if expected == LawnMowerActivity.DOCKED and charge_status == 2:
+                    self.assertEqual(mower.state, "docked_charging")
+                elif expected is not None:
+                    self.assertEqual(mower.state, expected.value)
+                else:
+                    self.assertIsNone(mower.state)
 
     async def test_missing_ha_activity_members_are_not_used(self) -> None:
         mower = next(entity for entity in self.mowers if entity.device_id == "mower-a")
